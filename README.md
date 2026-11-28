@@ -75,7 +75,7 @@ The pet keeps a small icon in the system tray. On Windows 11 it may sit behind t
 
 ### 4. Chat
 
-Right-click the pet → **Chat**, type your message and press **Enter**. Write in any language: The pet answers in yours. Press **Esc** or **x** to close the bubble.
+Right-click the pet → **Chat**, type your message and press **Enter**. You can also paste an image with **Ctrl+V** or click **📎** to attach images, PDFs, or text/code files (up to 5 files, 10 MB each). Write in any language: The pet answers in yours. Press **Esc** or **x** to close the bubble.
 
 Besides chatting, the pet can check the weather, search the web (needs a Tavily key), tell you how your PC is doing and set reminders. Just ask. Chat needs an API key (see Settings → Chat AI); everything else works without one.
 

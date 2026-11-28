@@ -2,7 +2,8 @@
 from datetime import datetime
 from types import SimpleNamespace
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QMimeData, QRect, Qt
+from PySide6.QtGui import QColor, QImage, QKeyEvent
 
 from chat.chat_bubble import ChatBubble, format_due, markdown_to_plain
 
@@ -167,3 +168,91 @@ def test_note_waits_for_streamed_reply(qapp):
     assert [kind for _, kind in bubble._history._messages] == ["user", "pet", "note"]
     bubble.append_note("Another")      # no stream running: added at once
     assert bubble._history.toPlainText().endswith("Another")
+
+
+def test_paste_image_and_send_with_attachments(qapp, tmp_path):
+    """Pasting an image via Ctrl+V queues a preview chip; sending clears it and emits both."""
+    bubble = make_bubble()
+    bubble.open()
+
+    img = QImage(24, 24, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 100, 30))
+    mime = QMimeData()
+    mime.setImageData(img)
+    clipboard = qapp.clipboard()
+    clipboard.setMimeData(mime)
+
+    paste_event = QKeyEvent(
+        QKeyEvent.Type.KeyPress, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier
+    )
+    bubble._input.keyPressEvent(paste_event)
+    assert len(bubble.pending_attachments()) == 1
+    assert not bubble._attachment_scroll.isHidden()
+
+    note_file = tmp_path / "a&b.txt"
+    note_file.write_text("hello", encoding="utf-8")
+    bubble.attach_files([note_file])
+    assert len(bubble.pending_attachments()) == 2
+
+    sent = []
+    bubble.message_sent.connect(lambda text, atts: sent.append((text, atts)))
+    bubble._input.setText("check this")
+    bubble._on_send()
+
+    assert len(sent) == 1
+    assert sent[0][0] == "check this"
+    assert [a.kind for a in sent[0][1]] == ["image", "text"]
+    assert bubble.pending_attachments() == []
+    assert bubble._attachment_scroll.isHidden()
+    assert "a&b.txt" in bubble._history.toPlainText()
+    assert "check this" in bubble._history.toPlainText()
+
+
+def test_plain_text_paste_still_pastes_text(qapp):
+    """Ctrl+V with plain text on the clipboard falls back to normal QLineEdit text paste."""
+    bubble = make_bubble()
+    bubble.open()
+    qapp.clipboard().setText("hello world")
+    paste_event = QKeyEvent(
+        QKeyEvent.Type.KeyPress, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier
+    )
+    bubble._input.keyPressEvent(paste_event)
+    assert bubble.pending_attachments() == []
+    assert bubble._input.text() == "hello world"
+
+
+def test_send_attachments_without_text_and_remove_chip(qapp, tmp_path):
+    """Pending chips can be removed with ×, and attachments alone can be sent."""
+    bubble = make_bubble()
+    bubble.open()
+    pdf = tmp_path / "report.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    txt = tmp_path / "extra.txt"
+    txt.write_text("hi", encoding="utf-8")
+    bubble.attach_files([pdf, txt])
+    assert len(bubble.pending_attachments()) == 2
+
+    from PySide6.QtWidgets import QPushButton
+
+    removes = [b for b in bubble._attachment_list.findChildren(QPushButton)
+               if b.objectName() == "removeAttachment"]
+    removes[1].click()
+    assert [a.name for a in bubble.pending_attachments()] == ["report.pdf"]
+
+    sent = []
+    bubble.message_sent.connect(lambda text, atts: sent.append((text, atts)))
+    bubble._on_send()
+    assert len(sent) == 1 and sent[0][0] == "" and sent[0][1][0].name == "report.pdf"
+    assert "report.pdf" in bubble._history.toPlainText()
+
+
+def test_clear_history_also_clears_pending_attachments(qapp, tmp_path):
+    """Session expiry clears queued attachments as well as chat history."""
+    bubble = make_bubble()
+    txt = tmp_path / "memo.txt"
+    txt.write_text("hi", encoding="utf-8")
+    bubble.attach_files([txt])
+    assert len(bubble.pending_attachments()) == 1
+    bubble.clear_history()
+    assert bubble.pending_attachments() == []
+    assert bubble._attachment_scroll.isHidden()

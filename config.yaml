@@ -58,6 +58,8 @@ language: en # default language of everything the pet says: en / vi (Settings > 
 
 chat:
   auto_close_seconds: 30 # the chat bubble closes after this long without chatting
+  max_attachments: 5 # maximum pasted images / uploaded files per message
+  max_attachment_mb: 10 # maximum size in MB for one attached image or file
 
 reminders:
   # Asked for a reminder with no time or a vague one ("tonight"), the pet asks back and suggests:

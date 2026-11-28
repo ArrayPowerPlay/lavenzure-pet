@@ -34,6 +34,7 @@ class ConnectError(Exception):
         (TimeoutError(), ErrorKind.NETWORK),
         (OSError("[Errno 11001] getaddrinfo failed"), ErrorKind.NETWORK),
         (FakeHttpError(503), ErrorKind.SERVER),
+        (FakeHttpError(400, "Unsupported mime type for image"), ErrorKind.BAD_INPUT),
         (ValueError("something else"), ErrorKind.UNKNOWN),
     ],
 )

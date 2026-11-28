@@ -624,6 +624,14 @@
 - **Ảnh** (git-ignored): `docs/references/_xmas11_flame_top.png` (trước / sau, cùng các khung hình).
 - **Chờ user:** thử trên desktop thật cùng lượt 47.
 
+### Lượt 49 (2026-11-27) — dán ảnh (`Ctrl+V`) và tải file lên trong khung chat; tạo `GEMINI.md`
+- **User:** tạo `GEMINI.md` giống hệt `CLAUDE.md`, thêm tính năng dán (`Ctrl+V`) ảnh hoặc tải lên file trong đoạn chat, rồi phát hành version mới trên GitHub theo quy tắc đặt tên version (thêm feature mới → `v0.3.0`).
+- **User chốt thiết kế:**
+  1. Dán ảnh hoặc chọn file sẽ **đính kèm vào hàng xem trước** phía trên ô nhập (có nút `×` xóa) để gõ thêm câu hỏi rồi bấm Gửi (hoặc bấm Gửi luôn không cần gõ chữ; khi không gõ chữ thì pet dùng câu nhắc mặc định theo ngôn ngữ Settings).
+  2. Định dạng hỗ trợ: **ảnh** (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp` — `.bmp` chuyển sang PNG), **PDF** (`.pdf`), và **file văn bản / code** (`.txt`, `.md`, `.csv`, `.json`, `.yaml`, `.py`, ...), tối đa **5 tệp/lượt** và **10 MB/tệp** (`chat.max_attachments`, `chat.max_attachment_mb` trong `config.yaml`).
+  3. Phát hành thẳng bản chính thức **`v0.3.0`**.
+- **Đã làm:** `src/chat/attachments.py` (đọc clipboard `QImage` / URL file nội bộ / chọn file, kiểm tra dung lượng & định dạng, tạo payload khối đa phương tiện chuẩn LangChain cho cả Gemini và OpenAI), `ChatInput` + thanh xem trước + nút `📎` + hiển thị thumbnail/nhãn tệp trong `src/chat/chat_bubble.py`, `SessionMemory` / `run_agent` / `AgentWorker` nhận nội dung đa phương tiện, `agent/errors.py` thêm lỗi `BAD_INPUT` (EN/VI).
+
 ## Còn bàn
 
 - **Đóng gói v0.1.0** (lượt 34-37): đã code, user thử `rc.1` trên desktop thật (chạy được) và v0.1.0 đã phát hành. Còn: user xem lại giấy phép MIT và chuyện `README.txt` trong zip.

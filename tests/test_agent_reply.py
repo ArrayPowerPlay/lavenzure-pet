@@ -123,3 +123,17 @@ def test_changing_the_provider_drops_the_built_agent(monkeypatch):
     graph.set_provider("openai")
     assert graph._agent is None
     graph.set_provider("gemini")
+
+
+def test_multimodal_history_and_message_are_forwarded(monkeypatch):
+    """Image/file block lists pass through run_agent alongside prior multimodal history."""
+    fake = FakeAgent(AIMessage(content="[happy] Cute cat!"))
+    monkeypatch.setattr(graph, "_agent", fake)
+    history = [{"role": "user", "content": [{"type": "text", "text": "prev"}]}]
+    blocks = [
+        {"type": "text", "text": "look"},
+        {"type": "image", "base64": "AQID", "mime_type": "image/png"},
+    ]
+    assert graph.run_agent(history, blocks) == "[happy] Cute cat!"
+    assert fake.seen[0]["content"] == history[0]["content"]
+    assert fake.seen[1]["content"] == blocks

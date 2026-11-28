@@ -24,6 +24,7 @@ class ErrorKind(enum.Enum):
     MODEL_GONE = "model_gone"
     NETWORK = "network"
     SERVER = "server"
+    BAD_INPUT = "bad_input"
     UNKNOWN = "unknown"
 
 
@@ -50,6 +51,9 @@ FRIENDLY_MESSAGES: dict[str, dict[ErrorKind, str]] = {
             "I can't reach the internet right now. Check your connection and try again?"
         ),
         ErrorKind.SERVER: "The AI servers are having a rough moment. Try again in a minute?",
+        ErrorKind.BAD_INPUT: (
+            "The AI couldn't read that image or file. Try a smaller or different format?"
+        ),
         ErrorKind.UNKNOWN: "Oops, my flame flickered out for a second. Try again?",
     },
     "vi": {
@@ -71,6 +75,9 @@ FRIENDLY_MESSAGES: dict[str, dict[ErrorKind, str]] = {
             "Mình không kết nối được internet. Bạn kiểm tra mạng rồi thử lại nhé?"
         ),
         ErrorKind.SERVER: "Máy chủ AI đang trục trặc một chút. Một phút nữa thử lại nhé?",
+        ErrorKind.BAD_INPUT: (
+            "AI không đọc được ảnh hoặc tệp vừa gửi. Bạn thử tệp nhỏ hơn hoặc định dạng khác nhé?"
+        ),
         ErrorKind.UNKNOWN: "Ôi, ngọn lửa của mình vừa chập chờn. Bạn thử lại nhé?",
     },
 }
@@ -120,6 +127,10 @@ def classify_error(exc: BaseException) -> ErrorKind:
             return ErrorKind.NETWORK
         if code is not None and code >= 500:
             return ErrorKind.SERVER
+        if (code in (400, 413, 415, 422) or "BadRequest" in names) and any(
+            hint in text for hint in ("image", "mime", "pdf", "file", "too large", "unsupported")
+        ):
+            return ErrorKind.BAD_INPUT
     return ErrorKind.UNKNOWN
 
 

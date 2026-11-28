@@ -16,6 +16,7 @@ import logging
 import random
 import sys
 from datetime import datetime
+from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QCursor
@@ -29,6 +30,7 @@ from agent.errors import friendly_error
 from agent.graph import PROVIDERS, reset_agent, run_agent, set_provider
 from agent.memory import SessionMemory
 from autostart import startup
+from chat.attachments import ChatAttachment, build_user_content
 from chat.chat_bubble import ChatBubble
 from monitor.background_monitor import BackgroundMonitor
 from monitor.user_activity import UserActivityWatcher
@@ -70,7 +72,12 @@ class AgentWorker(QObject):
     finished = Signal(str)  # the reply text (still starting with its emotion tag)
     failed = Signal(str)    # a friendly, in-character explanation (in the Settings language)
 
-    def __init__(self, history: list[dict], message: str, language: str = "en") -> None:
+    def __init__(
+        self,
+        history: list[dict],
+        message: str | list[dict[str, Any]],
+        language: str = "en",
+    ) -> None:
         """Store the conversation so far, the new user message and the language (Settings) in
         which a failure is explained, for ``run``."""
         super().__init__()
@@ -228,6 +235,7 @@ class LavenzureApp(QObject):
         """Use ``language`` for every line the pet says from now on (pools and alerts)."""
         self.lines.set_language(language)
         self.monitor.set_language(self.lines.language)
+        self.chat.set_language(self.lines.language)
 
     def _set_provider(self, provider: str) -> None:
         """Settings: switch the chat AI (Gemini / OpenAI) and remember the choice."""
@@ -450,17 +458,22 @@ class LavenzureApp(QObject):
         if self.memory.check_and_clear_if_idle():
             self.chat.clear_history()
 
-    def _on_chat_message(self, message: str) -> None:
-        """Run the agent for ``message`` on a fresh worker thread (never on the UI thread)."""
+    def _on_chat_message(
+        self,
+        message: str,
+        attachments: list[ChatAttachment] | None = None,
+    ) -> None:
+        """Run the agent for ``message`` (plus any attachments) on a fresh worker thread."""
         self.monitor.notify_activity()
+        payload = build_user_content(message, attachments or (), language=self.lines.language)
         history = self.memory.get_history()
-        self.memory.add("user", message)
+        self.memory.add("user", payload)
         self.chat.set_thinking(True)
         self.sprite.character.set_thinking(True)
 
         self._reply_emotion_shown = False
         self._agent_thread = QThread()
-        self._agent_worker = AgentWorker(history, message, self.lines.language)
+        self._agent_worker = AgentWorker(history, payload, self.lines.language)
         self._agent_worker.moveToThread(self._agent_thread)
         self._agent_thread.started.connect(self._agent_worker.run)
         # Explicitly queued: the handlers touch widgets, so they must run in the UI thread.

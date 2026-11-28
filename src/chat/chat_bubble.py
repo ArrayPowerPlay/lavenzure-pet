@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from PySide6.QtCore import (
@@ -43,22 +44,29 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
     QTimer,
+    QUrl,
     Signal,
 )
 from PySide6.QtGui import (
+    QClipboard,
     QColor,
     QKeyEvent,
+    QKeySequence,
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
     QTextDocumentFragment,
+    QTextImageFormat,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -72,6 +80,13 @@ from PySide6.QtWidgets import (
 )
 
 import config
+from chat.attachments import (
+    FILE_DIALOG_FILTER,
+    ChatAttachment,
+    attachments_from_mime_data,
+    load_attachments_from_paths,
+    make_thumbnail,
+)
 
 AUTO_CLOSE_MS = 30_000     # default; ``chat.auto_close_seconds`` in config.yaml overrides it
 FOLLOW_INTERVAL_MS = 16    # re-attach to the pet ~60 times per second
@@ -99,6 +114,9 @@ MESSAGE_GAP = 2 * BOX_PAD_Y + 7   # space between two messages (the boxes leave 
 PARAGRAPH_GAP = 4                 # space between paragraphs inside one reply
 SIDE_ROOM = 34                    # free room on the far side, so the two speakers look apart
 LIST_MARKER_W = 16                # room for a bullet / number left of a list item's text
+PREVIEW_THUMB_PX = 28             # square thumbnail inside the pending attachment strip
+HISTORY_IMAGE_MAX_W = 156         # max thumbnail width inside a user's message box
+HISTORY_IMAGE_MAX_H = 110         # max thumbnail height inside a user's message box
 
 STYLE = """
 * { font-family: "Segoe UI", "Arial"; }
@@ -129,6 +147,24 @@ QPushButton#send {
 }
 QPushButton#send:hover { background: #ff9d33; }
 QPushButton#send:disabled { background: #d9b38f; border-color: #a07060; }
+QPushButton#attach {
+    background: #fffdf7; color: #8a4a14; border: 2px solid #f0b878; border-radius: 15px;
+    font-size: 13px; min-width: 26px; min-height: 26px; max-width: 26px; max-height: 26px;
+}
+QPushButton#attach:hover { border-color: #ef8a2e; color: #6c0e16; }
+QPushButton#attach:disabled { background: #f3e8d8; color: #9a8470; border-color: #d9c4aa; }
+QScrollArea#attachmentBar, QWidget#attachmentList { background: transparent; border: none; }
+QScrollBar:horizontal { background: transparent; height: 5px; margin: 0px 2px; }
+QScrollBar::handle:horizontal { background: #f0b878; border-radius: 2px; min-width: 20px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+QFrame#attachmentChip { background: #ffe2b8; border: 1px solid #e8a05a; border-radius: 9px; }
+QLabel#attachmentName { color: #6c0e16; font-size: 11px; }
+QPushButton#removeAttachment {
+    background: transparent; color: #a0522d; border: none; font-size: 13px; font-weight: bold;
+    padding: 0px 2px;
+}
+QPushButton#removeAttachment:hover { color: #d2381e; }
 QLabel#thinking { color: #c8641e; font-style: italic; font-size: 12px; }
 QPushButton#tab {
     background: transparent; color: #a0522d; border: none; border-bottom: 2px solid transparent;
@@ -259,15 +295,31 @@ def markdown_to_plain(text: str) -> str:
     return doc.toPlainText().strip()
 
 
+class ChatInput(QLineEdit):
+    """Single-line input that intercepts ``Ctrl+V`` when the clipboard holds an image or file."""
+
+    def __init__(self, on_paste: Callable[[], bool], parent: QWidget | None = None) -> None:
+        """Create the input line with a ``on_paste`` hook called before default paste."""
+        super().__init__(parent)
+        self._on_paste = on_paste
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override
+        """Handle image/file clipboard paste; fall back to normal text paste otherwise."""
+        if event.matches(QKeySequence.StandardKey.Paste) and self._on_paste():
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class ChatBubble(QWidget):
-    """The chat UI. Emits ``message_sent(text)`` when the user sends something and ``closed`` when
-    the bubble goes away (auto-close, Esc or the x button).
+    """The chat UI. Emits ``message_sent(text, attachments)`` when the user sends something and
+    ``closed`` when the bubble goes away (auto-close, Esc or the x button).
 
     ``anchor_fn`` returns the pet's body rectangle in global screen coordinates; the bubble sits
     beside it and aims its tail at the rectangle's centre.
     """
 
-    message_sent = Signal(str)
+    message_sent = Signal(str, object)
     closed = Signal()
     reminder_cancel_requested = Signal(int)
 
@@ -289,6 +341,10 @@ class ChatBubble(QWidget):
         self._tail_y = BUBBLE_H * 0.7
         self._thinking_now = False
         self._closing = False
+        self._language = "en"
+        self._pending_attachments: list[ChatAttachment] = []
+        self._next_image_index = 1
+        self._image_resource_id = 0
         self._stream_start: int | None = None   # where the reply that is still arriving begins
         self._held_notes: list[str] = []        # notes waiting for the streamed reply to end
 
@@ -317,15 +373,36 @@ class ChatBubble(QWidget):
         self._dots_timer.setInterval(380)
         self._dots_timer.timeout.connect(self._animate_thinking)
 
-        self._input = QLineEdit(self)
+        self._input = ChatInput(self.paste_from_clipboard, self)
         self._input.setPlaceholderText("Say something to Lavenzure...")
         self._input.returnPressed.connect(self._on_send)
         self._input.textEdited.connect(self._kick)
+
+        self._attach_button = QPushButton("📎", self)
+        self._attach_button.setObjectName("attach")
+        self._attach_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._attach_button.setToolTip("Attach image or file (or Ctrl+V to paste)")
+        self._attach_button.clicked.connect(self._on_attach_clicked)
 
         self._send_button = QPushButton("➤", self)
         self._send_button.setObjectName("send")
         self._send_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._send_button.clicked.connect(self._on_send)
+
+        self._attachment_scroll = QScrollArea(self)
+        self._attachment_scroll.setObjectName("attachmentBar")
+        self._attachment_scroll.setWidgetResizable(True)
+        self._attachment_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._attachment_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._attachment_scroll.setFixedHeight(40)
+        self._attachment_scroll.viewport().setAutoFillBackground(False)
+        self._attachment_list = QWidget()
+        self._attachment_list.setObjectName("attachmentList")
+        self._attachment_row = QHBoxLayout(self._attachment_list)
+        self._attachment_row.setContentsMargins(0, 0, 0, 2)
+        self._attachment_row.setSpacing(6)
+        self._attachment_scroll.setWidget(self._attachment_list)
+        self._attachment_scroll.hide()
 
         self._layout = QVBoxLayout(self)
         self._layout.setSpacing(4)
@@ -343,8 +420,10 @@ class ChatBubble(QWidget):
         chat_layout.setSpacing(4)
         chat_layout.addWidget(self._history, 1)
         chat_layout.addWidget(self._thinking)
+        chat_layout.addWidget(self._attachment_scroll)
         row = QHBoxLayout()
-        row.setSpacing(6)
+        row.setSpacing(5)
+        row.addWidget(self._attach_button)
         row.addWidget(self._input, 1)
         row.addWidget(self._send_button)
         chat_layout.addLayout(row)
@@ -426,10 +505,14 @@ class ChatBubble(QWidget):
         """True while the bubble is on screen (and not on its way out)."""
         return self.isVisible() and not self._closing
 
-    def append_message(self, sender: str, text: str) -> None:
-        """Add one message and scroll to it. ``sender`` is "You" or "Lavenzure": the user's lines
-        are right-aligned plain text, Lavenzure's are left-aligned Markdown."""
-        self._insert_message(sender, text)
+    def append_message(
+        self,
+        sender: str,
+        text: str,
+        attachments: Sequence[ChatAttachment] = (),
+    ) -> None:
+        """Add one message (with optional attached images/files) and scroll to it."""
+        self._insert_message(sender, text, attachments=attachments)
 
     def stream_message(self, text: str) -> None:
         """Show Lavenzure's reply as far as it has arrived, replacing the previous partial text.
@@ -495,7 +578,12 @@ class ChatBubble(QWidget):
         cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
         cursor.removeSelectedText()
 
-    def _insert_message(self, sender: str, text: str) -> int:
+    def _insert_message(
+        self,
+        sender: str,
+        text: str,
+        attachments: Sequence[ChatAttachment] = (),
+    ) -> int:
         """Append one message (see ``append_message``) in its own box; returns the position where
         it starts, so ``_remove_from`` can take it off again."""
         mine = sender != "Lavenzure"
@@ -518,7 +606,11 @@ class ChatBubble(QWidget):
         if mine:
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(USER_COLOR))
-            cursor.insertText(text, fmt)
+            self._insert_attachments(cursor, attachments, block, fmt)
+            if text:
+                if attachments:
+                    cursor.insertBlock(block, QTextCharFormat())
+                cursor.insertText(text, fmt)
         else:
             fragment = QTextDocumentFragment.fromMarkdown(text)
             start = cursor.position()
@@ -542,6 +634,49 @@ class ChatBubble(QWidget):
         bar = self._history.verticalScrollBar()
         bar.setValue(bar.maximum())
         return message_start
+
+    def _insert_attachments(
+        self,
+        cursor: QTextCursor,
+        attachments: Sequence[ChatAttachment],
+        block: QTextBlockFormat,
+        fmt: QTextCharFormat,
+    ) -> None:
+        """Insert inline image thumbnails and file labels at ``cursor`` for a user message."""
+        if not attachments:
+            return
+        images = [att for att in attachments if att.kind == "image"]
+        files = [att for att in attachments if att.kind != "image"]
+        wrote_block = False
+
+        if images:
+            for idx, att in enumerate(images):
+                thumb = make_thumbnail(att.data, HISTORY_IMAGE_MAX_W, HISTORY_IMAGE_MAX_H)
+                if thumb is None:
+                    files.append(att)
+                    continue
+                if idx > 0 and wrote_block:
+                    cursor.insertText(" ", fmt)
+                self._image_resource_id += 1
+                url = QUrl(f"lavenzure://attachment/{self._image_resource_id}")
+                self._history.document().addResource(
+                    QTextDocument.ResourceType.ImageResource,
+                    url,
+                    thumb,
+                )
+                img_fmt = QTextImageFormat()
+                img_fmt.setName(url.toString())
+                img_fmt.setWidth(thumb.width())
+                img_fmt.setHeight(thumb.height())
+                cursor.insertImage(img_fmt)
+                wrote_block = True
+
+        for att in files:
+            if wrote_block:
+                cursor.insertBlock(block, QTextCharFormat())
+            icon = "📄" if att.kind == "pdf" else "📝"
+            cursor.insertText(f"{icon} {att.name}", fmt)
+            wrote_block = True
 
     def show_tab(self, index: int) -> None:
         """Switch to the Chat (0) or Reminders (1) tab."""
@@ -582,16 +717,57 @@ class ChatBubble(QWidget):
         self._reminders_tab.setText(f"Reminders ({count})" if count else "Reminders")
 
     def clear_history(self) -> None:
-        """Forget every message on screen (used when the chat memory expires)."""
+        """Forget every message and pending attachment on screen (when chat memory expires)."""
         self._history.clear()
         self._stream_start = None
         self._held_notes = []
+        self._pending_attachments.clear()
+        self._next_image_index = 1
+        self._image_resource_id = 0
+        self._refresh_attachment_bar()
+
+    def set_language(self, language: str) -> None:
+        """Remember the Settings language (``en`` / ``vi``) for attachment notes."""
+        self._language = language if language in ("en", "vi") else "en"
+
+    def pending_attachments(self) -> list[ChatAttachment]:
+        """Return a copy of the attachments waiting to be sent with the next message."""
+        return list(self._pending_attachments)
+
+    def paste_from_clipboard(self, clipboard: QClipboard | None = None) -> bool:
+        """Attach an image or local file(s) from the clipboard; returns ``False`` for plain text."""
+        if not self._input.isEnabled():
+            return False
+        board = clipboard or QApplication.clipboard()
+        loaded, errors, handled = attachments_from_mime_data(
+            board.mimeData(),
+            existing_count=len(self._pending_attachments),
+            next_image_index=self._next_image_index,
+            language=self._language,
+        )
+        if not handled:
+            return False
+        if board.mimeData() is not None and board.mimeData().hasImage() and loaded:
+            self._next_image_index += len(loaded)
+        self._add_attachments(loaded, errors)
+        return True
+
+    def attach_files(self, paths: Sequence[Path | str]) -> None:
+        """Validate and queue local file(s) as pending attachments for the next message."""
+        loaded, errors = load_attachments_from_paths(
+            paths,
+            existing_count=len(self._pending_attachments),
+            language=self._language,
+        )
+        self._add_attachments(loaded, errors)
 
     def set_thinking(self, thinking: bool) -> None:
         """While Lavenzure answers: disable the input, animate the status line and pause the
         auto-close countdown (it restarts when the answer arrives)."""
         self._thinking_now = thinking
         self._input.setEnabled(not thinking)
+        self._attach_button.setEnabled(not thinking)
+        self._attachment_scroll.setEnabled(not thinking)
         self._send_button.setEnabled(not thinking)
         if thinking:
             self._auto_close.stop()
@@ -790,14 +966,112 @@ class ChatBubble(QWidget):
         self._kick()
         self.reminder_cancel_requested.emit(reminder_id)
 
-    def _on_send(self) -> None:
-        """Echo the typed message into the history and emit it."""
-        text = self._input.text().strip()
-        if not text or not self._input.isEnabled():
+    def _on_attach_clicked(self) -> None:
+        """Open a file picker for images, PDFs or text files (pausing auto-close while open)."""
+        if not self._input.isEnabled():
             return
-        self.append_message("You", text)
+        self._auto_close.stop()
+        title = "Chọn ảnh hoặc tệp" if self._language == "vi" else "Select image or file"
+        paths, _ = QFileDialog.getOpenFileNames(self, title, "", FILE_DIALOG_FILTER)
+        if paths:
+            self.attach_files(paths)
+        if self.is_open() and self.current_tab() == 0 and self._input.isEnabled():
+            self._input.setFocus()
+        self._kick()
+
+    def _add_attachments(
+        self,
+        loaded: Sequence[ChatAttachment],
+        errors: Sequence[str],
+    ) -> None:
+        """Queue validated attachments in the preview bar and surface any rejection notes."""
+        if loaded:
+            self._pending_attachments.extend(loaded)
+            self._refresh_attachment_bar()
+        for err in errors:
+            self.append_note(err)
+        self._kick()
+
+    def _remove_attachment(self, index: int) -> None:
+        """Remove one pending attachment chip before sending."""
+        if 0 <= index < len(self._pending_attachments):
+            self._pending_attachments.pop(index)
+            self._refresh_attachment_bar()
+        if self.is_open() and self.current_tab() == 0 and self._input.isEnabled():
+            self._input.setFocus()
+        self._kick()
+
+    def _refresh_attachment_bar(self) -> None:
+        """Rebuild the preview chips above the input box and hide the bar when empty."""
+        while self._attachment_row.count():
+            item = self._attachment_row.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        if not self._pending_attachments:
+            self._attachment_scroll.hide()
+            return
+        for index, att in enumerate(self._pending_attachments):
+            self._attachment_row.addWidget(self._make_attachment_chip(index, att))
+        self._attachment_row.addStretch(1)
+        self._attachment_scroll.show()
+
+    def _make_attachment_chip(self, index: int, att: ChatAttachment) -> QFrame:
+        """Compact preview chip for a pasted image (thumbnail) or file (icon + name) with ×."""
+        chip = QFrame(self._attachment_list)
+        chip.setObjectName("attachmentChip")
+        chip.setToolTip(f"{att.name} ({att.size_label})")
+        layout = QHBoxLayout(chip)
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(4)
+        if att.kind == "image":
+            thumb = make_thumbnail(att.data, PREVIEW_THUMB_PX, PREVIEW_THUMB_PX)
+            if thumb is not None:
+                pic = QLabel(chip)
+                pic.setPixmap(QPixmap.fromImage(thumb))
+                pic.setFixedSize(PREVIEW_THUMB_PX, PREVIEW_THUMB_PX)
+                pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                layout.addWidget(pic)
+            else:
+                label = QLabel(self._short_name(att.name), chip)
+                label.setObjectName("attachmentName")
+                layout.addWidget(label)
+        else:
+            icon = "📄" if att.kind == "pdf" else "📝"
+            label = QLabel(f"{icon} {self._short_name(att.name)}", chip)
+            label.setObjectName("attachmentName")
+            layout.addWidget(label)
+        remove = QPushButton("×", chip)
+        remove.setObjectName("removeAttachment")
+        remove.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        remove.setToolTip("Remove attachment")
+        remove.clicked.connect(lambda: self._remove_attachment(index))
+        layout.addWidget(remove)
+        return chip
+
+    @staticmethod
+    def _short_name(name: str, limit: int = 14) -> str:
+        """Shorten long filenames in the chip while preserving the extension."""
+        if len(name) <= limit:
+            return name
+        suffix = Path(name).suffix
+        keep = max(4, limit - len(suffix) - 1)
+        return f"{name[:keep]}…{suffix}"
+
+    def _on_send(self) -> None:
+        """Echo the typed message and attachments into the history and emit them."""
+        text = self._input.text().strip()
+        if (not text and not self._pending_attachments) or not self._input.isEnabled():
+            return
+        attachments = list(self._pending_attachments)
+        self._pending_attachments.clear()
+        self._refresh_attachment_bar()
+        self.append_message("You", text, attachments=attachments)
         self._input.clear()
-        self.message_sent.emit(text)
+        self.message_sent.emit(text, attachments)
 
     def _animate_thinking(self) -> None:
         """Cycle "thinking." / ".." / "..." on the status line."""

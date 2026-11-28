@@ -18,6 +18,7 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 
 from langchain_core.messages import AIMessageChunk, SystemMessage
 from langgraph.prebuilt import create_react_agent
@@ -204,7 +205,7 @@ def _text_of(message) -> str:
     return text
 
 
-def run_agent(history: list[dict], user_message: str,
+def run_agent(history: list[dict], user_message: str | list[dict[str, Any]],
               on_text: Callable[[str], None] | None = None) -> str:
     """Invoke the agent with prior turn history plus the new user message; returns the reply text.
 

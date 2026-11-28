@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -16,7 +17,7 @@ class SessionMemory:
     messages: list[dict] = field(default_factory=list)
     _last_activity: float = field(default_factory=time.time)
 
-    def add(self, role: str, content: str) -> None:
+    def add(self, role: str, content: str | list[dict[str, Any]]) -> None:
         """Append one message (``role`` is "user" or "assistant") and reset the idle clock."""
         self._last_activity = time.time()
         self.messages.append({"role": role, "content": content})

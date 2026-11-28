@@ -75,7 +75,7 @@ Pet có một biểu tượng nhỏ ở khay hệ thống. Trên Windows 11 bi�
 
 ### 4. Chat
 
-Chuột phải vào pet → **Chat**, gõ tin nhắn rồi nhấn **Enter**. Bạn viết bằng ngôn ngữ nào, pet trả lời bằng ngôn ngữ đó. Nhấn **Esc** hoặc **x** để đóng bong bóng.
+Chuột phải vào pet → **Chat**, gõ tin nhắn rồi nhấn **Enter**. Bạn cũng có thể dán ảnh bằng **Ctrl+V** hoặc bấm **📎** để tải lên ảnh, file PDF hay file văn bản/code (tối đa 5 tệp, mỗi tệp 10 MB). Bạn viết bằng ngôn ngữ nào, pet trả lời bằng ngôn ngữ đó. Nhấn **Esc** hoặc **x** để đóng bong bóng.
 
 Ngoài trò chuyện, pet còn xem được thời tiết, tìm kiếm web (cần khóa Tavily), cho bạn biết tình trạng máy và đặt nhắc việc. Cứ nhờ là được. Chat cần API key (xem Settings → Chat AI); mọi thứ khác chạy được mà không cần khóa.
 
