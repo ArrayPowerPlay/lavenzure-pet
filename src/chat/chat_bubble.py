@@ -29,6 +29,7 @@ What it looks like / how it behaves:
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -223,12 +224,71 @@ class MessageView(QTextBrowser):
         """An empty history with room around the text for the boxes."""
         super().__init__(parent)
         self._messages: list[tuple[int, str]] = []   # (start position, kind)
+        self._aligning = False
         self.document().setDocumentMargin(BOX_PAD_Y + 2)
 
     def add_message_start(self, position: int, kind: str) -> None:
         """Remember that a message of ``kind`` starts at document ``position``."""
         self._messages.append((position, kind))
+        if kind == USER:
+            self.align_user_messages()
         self.viewport().update()
+
+    def viewportEvent(self, event) -> bool:  # noqa: N802 - Qt override
+        """Re-fit user message boxes when the viewport width changes (first show or scrollbar)."""
+        handled = super().viewportEvent(event)
+        if event.type() == QEvent.Type.Resize and not self._aligning:
+            self.align_user_messages()
+        return handled
+
+    def align_user_messages(self) -> None:
+        """Keep user text left-aligned inside each bubble while right-aligning the bubble itself."""
+        if self._aligning or not self._messages:
+            return
+        doc = self.document()
+        doc_w = doc.textWidth()
+        if doc_w <= 0:
+            return
+        self._aligning = True
+        try:
+            doc_margin = doc.documentMargin()
+            min_left = SIDE_ROOM + BOX_PAD_X
+            right_edge = doc_w - 2 * doc_margin - BOX_PAD_X
+            doc_end = doc.characterCount()
+            cursor = QTextCursor(doc)
+            for index, (start, kind) in enumerate(self._messages):
+                if kind != USER:
+                    continue
+                end = self._messages[index + 1][0] if index + 1 < len(self._messages) else doc_end
+                # First lay out at the widest allowed width so Qt wraps long lines normally.
+                self._set_user_left_margin(cursor, doc, start, end, min_left)
+                rect = self._message_rect(start, end)
+                if rect is None:
+                    continue
+                ideal_left = right_edge - (math.ceil(rect.width()) + 1)
+                target_left = max(min_left, ideal_left)
+                if target_left > min_left:
+                    self._set_user_left_margin(cursor, doc, start, end, target_left)
+        finally:
+            self._aligning = False
+
+    @staticmethod
+    def _set_user_left_margin(
+        cursor: QTextCursor,
+        doc: QTextDocument,
+        start: int,
+        end: int,
+        left_margin: float,
+    ) -> None:
+        """Set ``left_margin`` on every block belonging to the user message in ``[start, end)``."""
+        block = doc.findBlock(start)
+        while block.isValid() and block.position() < end:
+            if abs(block.blockFormat().leftMargin() - left_margin) > 0.5:
+                cursor.setPosition(block.position())
+                fmt = QTextBlockFormat()
+                fmt.setLeftMargin(left_margin)
+                cursor.mergeBlockFormat(fmt)
+            block = block.next()
 
     def drop_messages_from(self, position: int) -> None:
         """Forget every message that starts at or after ``position`` (its text was removed)."""
@@ -591,9 +651,9 @@ class ChatBubble(QWidget):
         cursor = self._history.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         message_start = cursor.position()
-        # Every block of the message: its side, room for the box, small gaps between paragraphs.
+        # Every block of the message: left-aligned text, room for the box, small paragraph gaps.
         block = QTextBlockFormat()
-        block.setAlignment(Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
+        block.setAlignment(Qt.AlignmentFlag.AlignLeft)
         block.setTopMargin(PARAGRAPH_GAP)
         block.setBottomMargin(0)
         block.setLeftMargin(SIDE_ROOM + BOX_PAD_X if mine else BOX_PAD_X)

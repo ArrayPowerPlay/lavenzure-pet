@@ -256,3 +256,37 @@ def test_clear_history_also_clears_pending_attachments(qapp, tmp_path):
     bubble.clear_history()
     assert bubble.pending_attachments() == []
     assert bubble._attachment_scroll.isHidden()
+
+
+def test_user_bubble_is_right_aligned_with_left_aligned_text(qapp):
+    """Short user bubbles hug the right edge, and wrapped user lines are left-aligned inside."""
+    bubble = make_bubble()
+    bubble.open()
+    bubble.append_message("You", "ok")
+    bubble.append_message(
+        "You",
+        "Nhắc tôi 9h30 tối nay check training M1 90 step trên lab ai nhé",
+    )
+    qapp.processEvents()
+
+    view = bubble._history
+    doc = view.document()
+    doc_end = doc.characterCount()
+    short_start, _ = view._messages[0]
+    long_start, _ = view._messages[1]
+
+    short_rect = view._message_rect(short_start, long_start)
+    long_rect = view._message_rect(long_start, doc_end)
+    assert short_rect is not None and long_rect is not None
+    # Short bubble sits on the right side (not stretched to the left margin).
+    assert short_rect.left() > view.viewport().width() / 2
+    assert abs(short_rect.right() - long_rect.right()) < 10
+
+    # Every wrapped line in the multi-line user message shares the same left edge.
+    block = doc.findBlock(long_start)
+    assert block.blockFormat().alignment() == Qt.AlignmentFlag.AlignLeft
+    layout = block.layout()
+    assert layout.lineCount() >= 2
+    line_lefts = [layout.lineAt(i).naturalTextRect().left() for i in range(layout.lineCount())]
+    assert max(line_lefts) - min(line_lefts) < 1.0
+    bubble.hide()

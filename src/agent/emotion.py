@@ -20,6 +20,8 @@ EMOTIONS = ("happy", "scared", "angry", "chill", "surprised", "thinking", "yuck"
 _TAG = re.compile(r"^\s*[*_]{0,2}\[\s*([A-Za-z]+)\s*\][*_]{0,2}[ \t]*\n?\s*")
 # What the start of a reply looks like while a tag is still arriving: "", "*", "[", "**[hap", ...
 _TAG_PREFIX = re.compile(r"^\s*[*_]{0,2}(\[\s*[A-Za-z]*\s*)?$")
+# Never keep ":3" right after "!" (e.g. "cảm ơn bạn nhé! :3" -> "cảm ơn bạn nhé!").
+_BANG_CATFACE = re.compile(r"!+[ \t]*:3(?!\d)")
 
 EMOTION_INSTRUCTIONS = (
     "Begin every reply with exactly one emotion tag showing how you feel about it: "
@@ -30,16 +32,21 @@ EMOTION_INSTRUCTIONS = (
 )
 
 
+def clean_reply_punctuation(text: str) -> str:
+    """Drop redundant ``:3`` right after ``!`` so replies never combine both."""
+    return _BANG_CATFACE.sub("!", text)
+
+
 def split_emotion(reply: str) -> tuple[str | None, str]:
     """Return ``(emotion, text)``: the leading tag's emotion (lower case, ``None`` when there is
     no known tag or it is ``other``) and the reply without the tag."""
     match = _TAG.match(reply)
     if not match:
-        return None, reply.strip()
+        return None, clean_reply_punctuation(reply.strip())
     name = match.group(1).lower()
     if name not in EMOTIONS:
-        return None, reply.strip()
-    text = reply[match.end():].strip()
+        return None, clean_reply_punctuation(reply.strip())
+    text = clean_reply_punctuation(reply[match.end():].strip())
     return (None if name == "other" else name), text
 
 

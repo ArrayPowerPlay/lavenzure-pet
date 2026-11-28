@@ -27,6 +27,8 @@ from typing import Protocol
 
 from langchain_core.tools import tool
 
+from agent.emotion import clean_reply_punctuation
+
 MAX_DAYS = 7  # how far ahead a reminder may be set
 UNAVAILABLE = "Reminders aren't available right now."
 
@@ -151,7 +153,8 @@ def set_timer_reminder(message: str, line: str, minutes: float | None = None,
         due = resolve_due(minutes, at, now)
     except ValueError as exc:
         return f"Error: {exc}."
-    reminder_id = _service.schedule_reminder(due.timestamp(), message.strip(), line.strip())
+    clean_line = clean_reply_punctuation(line.strip())
+    reminder_id = _service.schedule_reminder(due.timestamp(), message.strip(), clean_line)
     return (f'Okay! Reminder #{reminder_id} set for {describe_due(due, now)}: '
             f'"{message.strip()}". Tell the user the time in their language.')
 

@@ -58,3 +58,14 @@ def test_split_emotion_partial(partial, expected):
     from agent.emotion import split_emotion_partial
 
     assert split_emotion_partial(partial) == expected
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("[happy] cảm ơn bạn nhé! :3", ("happy", "cảm ơn bạn nhé!")),
+    ("[happy] cảm ơn bạn nhé!:3", ("happy", "cảm ơn bạn nhé!")),
+    ("[chill] mình ngồi cạnh bạn đây :3", ("chill", "mình ngồi cạnh bạn đây :3")),
+    ("Hết giờ rồi!! :30", (None, "Hết giờ rồi!! :30")),
+])
+def test_never_combines_exclamation_with_catface(raw, expected):
+    """Replies never end up with both '!' and ':3' together."""
+    assert split_emotion(raw) == expected
