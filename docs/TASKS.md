@@ -41,9 +41,9 @@ Khi một mục được chốt: ghi quyết định vào `DECISION_LOG.md`, chu
 - **Chốt thêm:** v0.1.0 chỉ phát hành file zip; không ký mã; autostart là công tắc trong Settings (mặc định tắt); repo public sau khi xong v0.1.0.
 - **Tóm tắt:** `Lavenzure.exe` (PyInstaller onedir) chỉ cho Windows; khóa API nhập trong Settings và lưu bằng `keyring`; phiên bản SemVer lấy từ git tag, CI GitHub Actions đóng gói khi push tag `v*`; công khai, miễn phí.
 
-### P7. Cập nhật tự động kiểu VS Code — làm SAU khi xong v0.1.0
+### P7. Cập nhật tự động kiểu VS Code — **ĐÃ LÀM** (lượt 51, 2026-11-28)
 - **Ý của user (2026-11-15):** mở app thì app tự biết có bản mới; bấm nút **Update** thì app tự tải bản mới và ghi đè bản cũ.
-- **Trạng thái:** chỉ ghi lại, chưa thiết kế sâu. Hướng đề xuất và các bước nằm ở `DECISION_LOG.md` lượt 34, việc cần làm ở `implementation_plan.md` giai đoạn I. Cần repo public.
+- **Trạng thái:** đã code `src/updater.py`, kiểm tra khi mở app, menu khay và Settings (`v0.5.0` trở đi sẽ có tính năng này).
 
 ---
 

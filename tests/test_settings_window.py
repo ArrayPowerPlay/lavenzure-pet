@@ -85,3 +85,21 @@ def test_outfit_setting_defaults_to_normal_and_is_remembered(tmp_path):
     assert settings.get("outfit") == "normal"
     settings.set("outfit", "xmas")
     assert UserSettings(path).get("outfit") == "xmas"
+
+
+def test_update_button_switches_between_check_and_install(qapp):
+    """Settings update button emits check when idle and install when a new version is ready."""
+    window = SettingsWindow()
+    checks, installs = [], []
+    window.update_check_requested.connect(lambda: checks.append(True))
+    window.update_install_requested.connect(lambda: installs.append(True))
+
+    window.update_button.click()
+    assert checks == [True]
+    assert installs == []
+
+    window.set_update_state("available", "0.4.2")
+    assert "0.4.2" in window.update_button.text()
+    window.update_button.click()
+    assert installs == [True]
+    window.close()

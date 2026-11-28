@@ -640,10 +640,17 @@
   - `.github/workflows/release.yml`: build với `--require-installer`, đính kèm cả `Setup.exe`, `.zip` và các file `.sha256` lên GitHub Release.
   - Cập nhật `README.md`, `README_vi.md`, `docs/implementation_plan.md`.
 
+### Lượt 51 (2026-11-28) — Tự kiểm tra & cập nhật từ GitHub Releases (P7)
+- **User:** đồng ý làm ngay tính năng tự kiểm tra & cập nhật bản mới khi mở app, kiểm tra ổn rồi phát hành bản mới.
+- **Đã làm:**
+  - `src/updater.py`: kiểm tra `releases/latest` trên GitHub API trong `QThread`, so sánh SemVer (kể cả `-rc.N` và `.devN`), tải gói `Setup.exe` (nếu có `unins000.exe` cạnh `Lavenzure.exe`) hoặc `.zip` (bản portable), kiểm tra `.sha256` trước khi cài, và chạy script `.cmd` tách rời để chờ app thoát, cài đè im lặng rồi tự mở lại `Lavenzure.exe`.
+  - `src/main.py`, `src/ui/settings_window.py`, `src/pet_lines.py`, `config.yaml`: tự kiểm tra sau khi mở app 5 giây (pet báo khi có bản mới theo ngôn ngữ EN/VI), thêm mục `Check for updates` / `Update to v...` trong menu khay và nút/trạng thái cập nhật ở chân cửa sổ Settings.
+  - `tests/test_updater.py`, `tests/test_settings_window.py`: thêm test cho so sánh phiên bản, phát hiện bản cài đặt/portable, kiểm tra SHA-256, sinh script `.cmd` và nút cập nhật trong Settings.
+
 ## Còn bàn
 
 - **Đóng gói v0.1.0** (lượt 34-37): đã code, user thử `rc.1` trên desktop thật (chạy được) và v0.1.0 đã phát hành. Còn: user xem lại giấy phép MIT và chuyện `README.txt` trong zip.
-- **Cập nhật tự động** (lượt 34): đã chốt ý tưởng, làm **sau khi xong v0.1.0** (xem `TASKS.md` P7, `implementation_plan.md` giai đoạn I).
+- **Cập nhật tự động** (lượt 34, 51): đã làm ở lượt 51 (`src/updater.py`, Settings, menu khay, tự kiểm tra khi mở app). Còn thử bản cài đặt nâng cấp thật giữa hai bản release trên Windows.
 - Đo lại 60 phút ở 30 fps + lửa nhẹ (`src/perf_check.py`, cần thoát pet đang chạy).
 - Cách 3 (tạm dừng khi có app toàn màn hình) và cách 5 (lửa 30 khung/giây) — user để lại, chưa làm.
 - Lượt 24: user thử các tính năng mới trên desktop thật và góp ý; T1, T6, P2 vẫn pending; âm thanh và hướng agent để sau.

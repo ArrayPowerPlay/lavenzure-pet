@@ -98,6 +98,8 @@ class SettingsWindow(QWidget):
     provider_changed = Signal(str)
     api_keys_changed = Signal()
     autostart_toggled = Signal(bool)
+    update_check_requested = Signal()
+    update_install_requested = Signal()
 
     def __init__(self, max_fps: int = 30, language: str = "en", provider: str = "gemini",
                  autostart: bool = False, outfit: str = "normal") -> None:
@@ -234,6 +236,16 @@ class SettingsWindow(QWidget):
         version_label.setObjectName("note")
         version_label.setStyleSheet("margin-left: 0;")
 
+        self._update_available_version: str | None = None
+        self.update_button = QPushButton("Check for updates")
+        self.update_button.setObjectName("small")
+        self.update_button.clicked.connect(self._on_update_clicked)
+        self.update_status = QLabel("")
+        self.update_status.setObjectName("note")
+        self.update_status.setStyleSheet("margin-left: 0;")
+        self.update_status.setWordWrap(True)
+        self.update_status.setVisible(False)
+
         layout.addWidget(language_section)
         layout.addLayout(language_row)
         layout.addWidget(language_note)
@@ -256,11 +268,17 @@ class SettingsWindow(QWidget):
         layout.addWidget(self.live)
 
         footer_bar = QWidget()
-        footer = QHBoxLayout(footer_bar)
-        footer.setContentsMargins(24, 8, 24, 14)
+        footer_col = QVBoxLayout(footer_bar)
+        footer_col.setContentsMargins(24, 6, 24, 14)
+        footer_col.setSpacing(4)
+        footer_col.addWidget(self.update_status)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
         footer.addWidget(version_label)
+        footer.addWidget(self.update_button)
         footer.addStretch(1)
         footer.addWidget(close)
+        footer_col.addLayout(footer)
         outer.addWidget(title)
         outer.addWidget(scroll, 1)
         outer.addWidget(footer_bar)
@@ -291,6 +309,45 @@ class SettingsWindow(QWidget):
         """A frame-rate button was picked: report the new rate (ignore the one switched off)."""
         if checked:
             self.max_fps_changed.emit(fps)
+
+    def _on_update_clicked(self) -> None:
+        """Ask the app to check for updates or install the already-discovered update."""
+        if self._update_available_version:
+            self.update_install_requested.emit()
+        else:
+            self.update_check_requested.emit()
+
+    def set_update_state(self, state: str, detail: str = "") -> None:
+        """Display the current update status (``idle``, ``checking``, ``available``,
+        ``downloading``, ``error``)."""
+        if state == "checking":
+            self._update_available_version = None
+            self.update_button.setText("Checking...")
+            self.update_button.setEnabled(False)
+            self.update_status.setVisible(False)
+        elif state == "available":
+            self._update_available_version = detail
+            self.update_button.setText(f"Update to v{detail}")
+            self.update_button.setEnabled(True)
+            self.update_status.setText(f"New version v{detail} is available.")
+            self.update_status.setVisible(True)
+        elif state == "downloading":
+            self.update_button.setText("Downloading...")
+            self.update_button.setEnabled(False)
+            self.update_status.setText(f"Downloading update... {detail}".strip())
+            self.update_status.setVisible(True)
+        elif state == "error":
+            self._update_available_version = None
+            self.update_button.setText("Check for updates")
+            self.update_button.setEnabled(True)
+            self.update_status.setText(detail)
+            self.update_status.setVisible(bool(detail))
+        else:
+            self._update_available_version = None
+            self.update_button.setText("Check for updates")
+            self.update_button.setEnabled(True)
+            self.update_status.setText(detail)
+            self.update_status.setVisible(bool(detail))
 
     @staticmethod
     def _note(text: str) -> QLabel:

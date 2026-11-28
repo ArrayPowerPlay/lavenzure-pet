@@ -51,6 +51,9 @@ PHRASES: dict[str, dict[str, str]] = {
         "today": "Today {clock}",
         "tomorrow": "Tomorrow {clock}",
         "other_day": "{weekday} {day}/{month}, {clock}",
+        "update_available": (
+            "Lavenzure v{version} is out! Open Settings or the tray menu to update."
+        ),
     },
     "vi": {
         "cpu_alert": "CPU đang chạy tới {value:.0f}%! Xem thử app nào đang ngốn máy nhé.",
@@ -64,6 +67,9 @@ PHRASES: dict[str, dict[str, str]] = {
         "today": "{clock} hôm nay",
         "tomorrow": "{clock} ngày mai",
         "other_day": "{clock} {weekday} {day}/{month}",
+        "update_available": (
+            "Có bản mới v{version} rồi nè! Mở Settings hoặc menu khay để cập nhật nha."
+        ),
     },
 }
 

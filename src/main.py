@@ -18,12 +18,13 @@ import sys
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QCursor, QDesktopServices
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 import app_logging
 import config
+import updater
 import version
 from agent.emotion import split_emotion, split_emotion_partial
 from agent.errors import friendly_error
@@ -147,6 +148,13 @@ class LavenzureApp(QObject):
         self._reply_emotion_shown = False   # the streaming reply already played its face
         self._agent_thread: QThread | None = None
         self._agent_worker: AgentWorker | None = None
+        self._available_update: updater.ReleaseInfo | None = None
+        self._update_check_thread: QThread | None = None
+        self._update_check_worker: updater.UpdateCheckWorker | None = None
+        self._update_dl_thread: QThread | None = None
+        self._update_dl_worker: updater.UpdateDownloadWorker | None = None
+        self._update_silent = True
+        self._update_state: tuple[str, str] = ("idle", "")
         # "Welcome back" (T1) waits for the wake-up stretch to finish; restartable single shot.
         self._welcome_timer = QTimer(self)
         self._welcome_timer.setSingleShot(True)
@@ -155,6 +163,13 @@ class LavenzureApp(QObject):
         self._wire_signals()
         self._build_tray_icon()
         self.activity.check()   # apply night / dozing right away instead of after a second
+
+        if config.get("updates.check_on_startup", True):
+            delay_ms = int(float(config.get("updates.startup_delay_seconds", 5)) * 1000)
+            self._startup_update_timer = QTimer(self)
+            self._startup_update_timer.setSingleShot(True)
+            self._startup_update_timer.timeout.connect(lambda: self._check_for_updates(silent=True))
+            self._startup_update_timer.start(delay_ms)
 
         self.sprite.show()
 
@@ -202,6 +217,7 @@ class LavenzureApp(QObject):
         self.show_action.triggered.connect(self._show_pet)
         self.show_action.setVisible(False)
         self._tray_menu.addAction("Settings", self._open_settings)
+        self.update_action = self._tray_menu.addAction("Check for updates", self._on_tray_update)
         self._tray_menu.addSeparator()
         self._tray_menu.addAction("Quit App", self.app.quit)
 
@@ -222,7 +238,12 @@ class LavenzureApp(QObject):
             self.settings.provider_changed.connect(self._set_provider)
             self.settings.autostart_toggled.connect(self._set_autostart)
             self.settings.api_keys_changed.connect(reset_agent)
+            self.settings.update_check_requested.connect(
+                lambda: self._check_for_updates(silent=False)
+            )
+            self.settings.update_install_requested.connect(self._install_update)
             self.sprite.frame_rate_changed.connect(self.settings.show_frame_rate)
+        self.settings.set_update_state(*self._update_state)
         self.settings.open()
 
     def _set_max_fps(self, fps: int) -> None:
@@ -533,6 +554,118 @@ class LavenzureApp(QObject):
     def run(self) -> int:
         """Run the Qt event loop until the user quits; returns the exit code."""
         return self.app.exec()
+
+    # ------------------------------------------------------------------ updates
+
+    def _set_update_state(self, state: str, detail: str = "") -> None:
+        """Remember the update UI state and push it to Settings if open."""
+        self._update_state = (state, detail)
+        if self.settings is not None:
+            self.settings.set_update_state(state, detail)
+
+    def _on_tray_update(self) -> None:
+        """Tray action: install a known update, or check for one now."""
+        if self._available_update is not None:
+            self._install_update()
+        else:
+            self._check_for_updates(silent=False)
+
+    def _check_for_updates(self, silent: bool = False) -> None:
+        """Query GitHub Releases in a background thread for a newer version."""
+        if self._update_check_thread is not None and self._update_check_thread.isRunning():
+            return
+        if self._update_dl_thread is not None and self._update_dl_thread.isRunning():
+            return
+        self._update_silent = silent
+        if not silent:
+            self._set_update_state("checking")
+
+        repo = str(config.get("updates.repo", updater.DEFAULT_REPO))
+        self._update_check_thread = QThread()
+        self._update_check_worker = updater.UpdateCheckWorker(version.get_version(), repo=repo)
+        self._update_check_worker.moveToThread(self._update_check_thread)
+        self._update_check_thread.started.connect(self._update_check_worker.run)
+        queued = Qt.ConnectionType.QueuedConnection
+        self._update_check_worker.finished.connect(self._on_update_checked, queued)
+        self._update_check_worker.failed.connect(self._on_update_check_failed, queued)
+        self._update_check_worker.finished.connect(self._update_check_thread.quit)
+        self._update_check_worker.failed.connect(self._update_check_thread.quit)
+        self._update_check_thread.start()
+
+    @Slot(object, bool)
+    def _on_update_checked(self, release: object, newer: bool) -> None:
+        """Handle the GitHub release check result on the UI thread."""
+        if isinstance(release, updater.ReleaseInfo) and newer:
+            self._available_update = release
+            self.update_action.setText(f"Update to v{release.version}")
+            self._set_update_state("available", release.version)
+            if self._update_silent and self.behavior.state not in (
+                PetState.ALERT, PetState.SLEEP, PetState.DOZE
+            ) and not self._reminder_texts:
+                self._say(self.lines.phrase("update_available", version=release.version), 8000)
+            return
+
+        self._available_update = None
+        self.update_action.setText("Check for updates")
+        if not self._update_silent:
+            self._set_update_state("idle", "You are on the latest version.")
+
+    @Slot(str)
+    def _on_update_check_failed(self, error: str) -> None:
+        """Surface a manual update-check failure; startup checks stay quiet."""
+        if not self._update_silent:
+            self._set_update_state("error", error)
+
+    def _install_update(self) -> None:
+        """Download and apply the available update (or open GitHub when running from source)."""
+        release = self._available_update
+        if release is None:
+            return
+        if updater.install_mode() == "source":
+            QDesktopServices.openUrl(QUrl(release.html_url))
+            return
+        if self._update_dl_thread is not None and self._update_dl_thread.isRunning():
+            return
+
+        self._set_update_state("downloading", "0%")
+        self.update_action.setEnabled(False)
+        self._update_dl_thread = QThread()
+        self._update_dl_worker = updater.UpdateDownloadWorker(release)
+        self._update_dl_worker.moveToThread(self._update_dl_thread)
+        self._update_dl_thread.started.connect(self._update_dl_worker.run)
+        queued = Qt.ConnectionType.QueuedConnection
+        self._update_dl_worker.progress.connect(self._on_update_progress, queued)
+        self._update_dl_worker.finished.connect(self._on_update_downloaded, queued)
+        self._update_dl_worker.failed.connect(self._on_update_download_failed, queued)
+        self._update_dl_worker.finished.connect(self._update_dl_thread.quit)
+        self._update_dl_worker.failed.connect(self._update_dl_thread.quit)
+        self._update_dl_thread.start()
+
+    @Slot(int)
+    def _on_update_progress(self, pct: int) -> None:
+        """Show download percentage in Settings and tray tooltip."""
+        detail = f"{pct}%" if pct >= 0 else ""
+        self._set_update_state("downloading", detail)
+        self.tray.setToolTip(
+            f"{version.display_name()} (downloading update {detail})".strip()
+        )
+
+    @Slot(str, object)
+    def _on_update_downloaded(self, mode: str, pkg_path: object) -> None:
+        """Launch the detached update script and exit so files can be replaced."""
+        from pathlib import Path
+
+        self.tray.setToolTip(version.display_name())
+        if isinstance(pkg_path, Path):
+            updater.launch_updater(mode, pkg_path)
+            self.app.quit()
+
+    @Slot(str)
+    def _on_update_download_failed(self, error: str) -> None:
+        """Re-enable the update action and show the download/checksum error."""
+        self.tray.setToolTip(version.display_name())
+        self.update_action.setEnabled(True)
+        self._set_update_state("error", error)
 
 
 def main() -> int:
