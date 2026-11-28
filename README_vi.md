@@ -31,8 +31,10 @@ Lavenzure là một linh hồn lửa nhỏ bằng bàn tay, sống nổi trên m
 
 ## Tải về và chạy (Windows 10/11)
 
-1. Tải `Lavenzure-<phiên bản>-win-x64.zip` ở trang [Releases](../../releases) rồi giải nén vào thư mục bất kỳ.
-2. Bấm đúp `Lavenzure.exe`. Pet hiện ra và có thêm một biểu tượng ở khay hệ thống.
+1. Vào trang [Releases](../../releases) và chọn một trong hai bản:
+   - **Bộ cài đặt (khuyên dùng):** `Lavenzure-Setup-<phiên bản>-win-x64.exe` — cài cho tài khoản hiện tại (không cần quyền Admin), tự tạo shortcut Start Menu và có mục gỡ cài đặt.
+   - **Bản portable (zip):** `Lavenzure-<phiên bản>-win-x64.zip` — giải nén vào thư mục bất kỳ rồi bấm đúp `Lavenzure.exe`.
+2. Mở **Lavenzure**. Pet hiện ra và có thêm một biểu tượng ở khay hệ thống.
 3. Chuột phải biểu tượng khay → **Settings**, chọn **Chat AI** rồi dán khóa API của nó. Khóa được kiểm tra trước, rồi mới lưu, và dùng được ngay.
    - **Gemini**: Lấy khóa miễn phí ở [Google AI Studio](https://aistudio.google.com/apikey).
    - **OpenAI**: Lấy khóa ở [OpenAI platform](https://platform.openai.com/api-keys).
@@ -41,7 +43,7 @@ Lavenzure là một linh hồn lửa nhỏ bằng bàn tay, sống nổi trên m
 
 Chưa có khóa thì pet vẫn chạy bình thường; chỉ phần chat cần khóa.
 
-> **Windows có thể cảnh báo** ("Windows protected your PC") vì app chưa được ký số. Bấm **More info → Run anyway**. Mỗi bản phát hành đều kèm mã SHA-256 của file zip để bạn kiểm tra file tải về (`Get-FileHash Lavenzure-<phiên bản>-win-x64.zip`).
+> **Windows có thể cảnh báo** ("Windows protected your PC") vì app chưa được ký số. Bấm **More info → Run anyway**. Mỗi bản phát hành đều kèm mã SHA-256 cho cả bộ cài và file zip để bạn kiểm tra file tải về (`Get-FileHash Lavenzure-Setup-<phiên bản>-win-x64.exe`).
 
 ## Hướng dẫn sử dụng
 

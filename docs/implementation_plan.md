@@ -205,9 +205,9 @@ Còn thiếu / cần làm tiếp:
 - [x] **F5. CI phát hành:** `.github/workflows/release.yml` chạy khi push tag `v*` trên `windows-latest`: pytest → build → `Lavenzure-<ver>-win-x64.zip` + SHA256 → GitHub Release (tag `-rc` là pre-release). Thử bằng tag `v0.1.0-rc.1` rồi mới tag `v0.1.0`.
 - [x] **F6. Tài liệu:** README / README_vi — mục tải về và cài, nhập key trong Settings (bỏ hướng dẫn `.env` cho người dùng thường), cảnh báo SmartScreen + SHA256, đổi câu "Personal use only … must not be distributed" thành miễn phí / phi thương mại / không dùng asset gốc, bỏ dòng "There is no packaged `.exe` yet"; cập nhật mục Environment trong `CLAUDE.md`.
 - [x] **F7. Autostart là công tắc trong Settings** ("Start with Windows", **mặc định tắt**, user chốt lượt 34): bật thì ghi khóa `HKCU\...\Run` trỏ tới `Lavenzure.exe` (module `winreg`, không cần admin), tắt thì xóa; trạng thái đọc lại từ đăng ký mỗi lần mở Settings (vì user có thể tắt trong Task Manager). Thay `install_startup.py`; cân nhắc bỏ `pywin32`.
-- [ ] **F4b. File cài đặt `Lavenzure-Setup.exe`** (Inno Setup: Start Menu, biểu tượng desktop tùy chọn, gỡ cài đặt) — *để sau v0.1.0* (user chốt: v0.1.0 chỉ phát hành file zip).
+- [x] **F4b. File cài đặt `Lavenzure-Setup.exe`** (`scripts/lavenzure.iss`, Inno Setup 6: cài theo user vào `%LOCALAPPDATA%\Programs\Lavenzure` không cần Admin, Start Menu, biểu tượng desktop tùy chọn, gỡ cài đặt chuẩn; phát hành song song với file `.zip` trong `scripts/build.py` và `.github/workflows/release.yml`).
 - [x] **F6b. Giấy phép:** đã thêm `LICENSE` MIT (Claude chọn, user xem lại); zip kèm `LICENSE`, chưa kèm `README.txt` (chờ user).
-- [ ] **F9. Đổi repo sang public** sau khi v0.1.0 xong (user chốt lượt 34).
+- [x] **F9. Đổi repo sang public** — đã public.
 - [ ] **F8. macOS (rồi mới tới Linux)** — để sau khi có máy Mac để thử; xem `TASKS.md` "Nghiên cứu — macOS / Linux".
 
 ### Giai đoạn I — Cập nhật tự động kiểu VS Code — *làm sau khi xong v0.1.0 (user chốt lượt 34)*

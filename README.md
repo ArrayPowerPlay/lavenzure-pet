@@ -31,8 +31,10 @@ Lavenzure is a pocket-sized flame spirit that lives on top of your windows. It w
 
 ## Download and run (Windows 10/11)
 
-1. Download `Lavenzure-<version>-win-x64.zip` from the [Releases](../../releases) page and unzip it anywhere.
-2. Double-click `Lavenzure.exe`. The pet appears and an icon shows up in the system tray.
+1. From the [Releases](../../releases) page, download either:
+   - **Installer (recommended):** `Lavenzure-Setup-<version>-win-x64.exe` — installs for your user (no admin rights needed), adds a Start Menu shortcut, and includes an uninstaller.
+   - **Portable zip:** `Lavenzure-<version>-win-x64.zip` — unzip anywhere and double-click `Lavenzure.exe`.
+2. Launch **Lavenzure**. The pet appears and an icon shows up in the system tray.
 3. Right-click the tray icon → **Settings**, pick your **Chat AI** and paste its API key. The key is checked first, then saved, and works at once.
    - **Gemini**: Get a free key from [Google AI Studio](https://aistudio.google.com/apikey).
    - **OpenAI**: Get a key from the [OpenAI platform](https://platform.openai.com/api-keys).
@@ -41,7 +43,7 @@ Lavenzure is a pocket-sized flame spirit that lives on top of your windows. It w
 
 Without a key the pet still runs; only the chat needs one.
 
-> **Windows may warn you** ("Windows protected your PC") because the app is not code-signed. Click **More info → Run anyway**. Each release lists the SHA-256 of the zip so you can check your download (`Get-FileHash Lavenzure-<version>-win-x64.zip`).
+> **Windows may warn you** ("Windows protected your PC") because the app is not code-signed. Click **More info → Run anyway**. Each release lists the SHA-256 of both the installer and the zip so you can check your download (`Get-FileHash Lavenzure-Setup-<version>-win-x64.exe`).
 
 ## User guide
 

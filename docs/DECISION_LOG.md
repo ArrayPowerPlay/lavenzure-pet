@@ -632,6 +632,14 @@
   3. Phát hành thẳng bản chính thức **`v0.3.0`**.
 - **Đã làm:** `src/chat/attachments.py` (đọc clipboard `QImage` / URL file nội bộ / chọn file, kiểm tra dung lượng & định dạng, tạo payload khối đa phương tiện chuẩn LangChain cho cả Gemini và OpenAI), `ChatInput` + thanh xem trước + nút `📎` + hiển thị thumbnail/nhãn tệp trong `src/chat/chat_bubble.py`, `SessionMemory` / `run_agent` / `AgentWorker` nhận nội dung đa phương tiện, `agent/errors.py` thêm lỗi `BAD_INPUT` (EN/VI).
 
+### Lượt 50 (2026-11-28) — Thêm bộ cài đặt Windows `Lavenzure-Setup.exe` (F4b)
+- **User:** đồng ý phát hành dạng app Windows có bộ cài đặt (`Lavenzure-Setup.exe`, không cần quyền Admin), và phát hành **song song cả `Setup.exe` lẫn `.zip`** ở mỗi bản GitHub Release (để bản portable và sau này phục vụ auto-update).
+- **Đã làm:**
+  - `scripts/lavenzure.iss` (Inno Setup 6): cài cho user hiện tại vào `%LOCALAPPDATA%\Programs\Lavenzure` (`PrivilegesRequired=lowest`), shortcut Start Menu, tùy chọn icon Desktop, `CloseApplications=yes` khi nâng cấp/gỡ, dọn khóa autostart `HKCU\...\Run\Lavenzure` khi gỡ (`uninsdeletevalue`), giữ nguyên dữ liệu người dùng ở `%LOCALAPPDATA%\Lavenzure`.
+  - `scripts/build.py`: thêm bước tìm `ISCC.exe` và build `dist/Lavenzure-Setup-<ver>-win-x64.exe` + `.sha256` bên cạnh `.zip` (flag `--require-installer` dùng trong CI).
+  - `.github/workflows/release.yml`: build với `--require-installer`, đính kèm cả `Setup.exe`, `.zip` và các file `.sha256` lên GitHub Release.
+  - Cập nhật `README.md`, `README_vi.md`, `docs/implementation_plan.md`.
+
 ## Còn bàn
 
 - **Đóng gói v0.1.0** (lượt 34-37): đã code, user thử `rc.1` trên desktop thật (chạy được) và v0.1.0 đã phát hành. Còn: user xem lại giấy phép MIT và chuyện `README.txt` trong zip.

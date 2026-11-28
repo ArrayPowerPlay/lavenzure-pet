@@ -31,8 +31,8 @@ jobs:
           uv run --frozen ruff check .
           uv run --frozen pytest
 
-      - name: Build the zip
-        run: uv run --frozen python scripts/build.py "${{ github.ref_name }}"
+      - name: Build the installer and zip
+        run: uv run --frozen python scripts/build.py "${{ github.ref_name }}" --require-installer
 
       - name: Publish the release
         shell: bash
@@ -40,11 +40,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          setup=$(ls dist/Lavenzure-Setup-*-win-x64.exe)
+          setup_sha=$(cut -d' ' -f1 "$setup.sha256")
           zip=$(ls dist/Lavenzure-*-win-x64.zip)
-          sha=$(cut -d' ' -f1 "$zip.sha256")
+          zip_sha=$(cut -d' ' -f1 "$zip.sha256")
           flags=""
           case "$TAG" in *-*) flags="--prerelease" ;; esac   # v0.1.0-rc.1 -> pre-release
-          printf '**SHA-256** of `%s`:\n\n`%s`\n\nWindows 10/11 only. Unzip, run `Lavenzure.exe`, then open Settings from the tray icon and enter your API key. If Windows shows "Windows protected your PC", click **More info → Run anyway** (the app is not code-signed).\n' \
-            "$(basename "$zip")" "$sha" > notes.md
-          gh release create "$TAG" "$zip" "$zip.sha256" \
+          printf 'Windows 10/11 only.\n\n- **Installer (recommended):** download `%s` and run it (no admin rights needed).\n- **Portable zip:** download `%s`, unzip anywhere, and run `Lavenzure.exe`.\n\nAfter launching, open **Settings** from the tray icon to enter your API key. If Windows shows "Windows protected your PC", click **More info → Run anyway** (the app is not code-signed).\n\n**SHA-256 checksums:**\n- `%s`: `%s`\n- `%s`: `%s`\n' \
+            "$(basename "$setup")" "$(basename "$zip")" \
+            "$(basename "$setup")" "$setup_sha" \
+            "$(basename "$zip")" "$zip_sha" > notes.md
+          gh release create "$TAG" "$setup" "$setup.sha256" "$zip" "$zip.sha256" \
             --title "Lavenzure $TAG" --notes-file notes.md --generate-notes $flags
